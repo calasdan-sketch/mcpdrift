@@ -33,7 +33,7 @@ The config file is a Claude-Desktop-style `.mcp.json`:
 `check` exits `1` when drift is found and prints every added, removed or changed path:
 
 ```
-removed tools.read: {'description': 'read a doc', ...}
+removed  tools.read: {'description': 'read a doc', ...}
 changed tools.search.inputSchema.properties.q.type: 'string' -> 'integer'
 ```
 
@@ -50,15 +50,14 @@ Patterns are globs matched against the dotted path (`server.*`, `tools.*`, `prom
 
 ```yaml
 - run: pip install mcpdrift
-- run: mcpdrift snapshot --config .mcp.json --server myserver --out mcp.lock.json.new
-- run: diff <(mcpdrift check --config .mcp.json --lock mcp.lock.json --json) /dev/null
+- run: mcpdrift check --config .mcp.json --lock mcp.lock.json
 ```
 
-Or simply run `mcpdrift check` as a required status check; a non-zero exit blocks the merge that bumped the server.
+Make that step a required status check: exit `1` (drift) or `2` (lock missing, server failed to start or answer) blocks the merge that bumped the server. Add `--json` for machine-readable findings.
 
 ## How it works
 
-`mcpdrift` launches the configured server, speaks newline-delimited JSON-RPC over stdio (the MCP stdio transport): `initialize` → `notifications/initialized` → `tools/list` + `resources/list` + `prompts/list`. Servers that don't implement a listing method simply yield an empty section. The result is canonicalized (keys sorted recursively) so comparisons are stable, then diffed structurally against the lockfile.
+`mcpdrift` launches the configured server, speaks newline-delimited JSON-RPC over stdio (the MCP stdio transport): `initialize` → `notifications/initialized` → `tools/list` + `resources/list` + `prompts/list`. A listing the server answers with JSON-RPC method-not-found (`-32601`) yields an empty section; any other error, timeout or crash fails the run instead of pinning an empty surface. The result is canonicalized (keys sorted recursively) so comparisons are stable, then diffed structurally against the lockfile.
 
 ## Notes
 
@@ -67,4 +66,4 @@ Or simply run `mcpdrift check` as a required status check; a non-zero exit block
 
 ## License
 
-MIT-style: use it, ship it, no warranty.
+MIT — see [LICENSE](LICENSE).
