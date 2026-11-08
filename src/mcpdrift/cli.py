@@ -8,7 +8,7 @@ import sys
 from typing import Any, Dict, List
 
 from . import __version__
-from .canon import SEVERITIES, Finding, diff_surfaces, severity
+from .canon import SEVERITIES, Finding, diff_surfaces, find_hidden, severity
 from .client import MCPError, fetch_surface
 
 USAGE_EXIT = 2
@@ -72,6 +72,9 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
             "snapshot_at": now,
             "surface": fetch_surface(server, timeout=args.timeout),
         }
+    # Warn, but still write the lock: the operator may pin it knowingly.
+    for _, path, detail in find_hidden(lock.get("servers") or lock.get("surface")):
+        print(f"mcpdrift: warning: invisible characters at {path}: {detail}", file=sys.stderr)
     text = json.dumps(lock, indent=2, sort_keys=True) + "\n"
     if args.out and args.out != "-":
         with open(args.out, "w", encoding="utf-8", newline="\n") as fh:  # same bytes on every OS
@@ -94,10 +97,12 @@ def cmd_check(args: argparse.Namespace) -> int:
         # and turns a server missing from the config into a "removed" finding.
         live_all = fetch_all(load_servers(args.config), args.timeout)
         found = diff_surfaces(lock.get("servers", {}), live_all, ignore=args.ignore or [])
+        found += find_hidden(live_all, ignore=args.ignore or [])
         return report(found, args, prefixed=True)
     server = pick_server(load_servers(args.config), args.server or lock.get("server"))
     live = fetch_surface(server, timeout=args.timeout)
     found = diff_surfaces(lock.get("surface", {}), live, ignore=args.ignore or [])
+    found += find_hidden(live, ignore=args.ignore or [])
     return report(found, args)
 
 

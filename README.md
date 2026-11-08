@@ -42,11 +42,19 @@ BREAKING changed  tools.search.inputSchema.properties.q.type: 'string' -> 'integ
 
 | severity | what |
 |---|---|
-| `security` | any `description` or `title` change (including inside schemas), an added tool/prompt/resource, any `annotations` change: the ways a server can change what an agent is told to do |
+| `security` | any `description` or `title` change (including inside schemas), an added tool/prompt/resource, any `annotations` change, any invisible character (below): the ways a server can change what an agent is told to do |
 | `breaking` | a removed tool/prompt/resource; any other change under `inputSchema` or `outputSchema`; any path not listed here (unknown changes fail closed) |
 | `info` | `server.*` (name, version, capabilities) |
 
 `--fail-on any` (default) exits `1` on any finding. `--fail-on breaking` exits `1` on breaking or security findings; `--fail-on security` only on security findings. Every finding is still printed. The labels are a fixed path rule, not an assessment of whether a change is malicious. In `--json` output each finding is an object: `{"kind", "path", "detail", "severity"}`.
+
+### Invisible characters
+
+`snapshot` and `check` scan every string in the surface for invisible format characters (Unicode category `Cf`, which includes zero-width spaces, bidi overrides and the U+E0000 tag block). Such text reaches the model but not a human reviewing the lock. A zero-width joiner between two emoji is allowed, since that is how emoji sequences are built. `snapshot` prints a warning and still writes the lock. `check` reports each hit as a `hidden` finding labelled security, so it fails under every `--fail-on` mode unless the path is `--ignore`d:
+
+```
+SECURITY hidden   tools.search.description: U+200B x1
+```
 
 ### Several servers in one lock
 
@@ -91,7 +99,7 @@ Make that step a required status check: exit `1` (drift) or `2` (lock missing, s
 - **stdio only.** Servers reachable only over HTTP are not supported yet.
 - **`snapshot` and `check` execute the server command** from your config. Only run configs you trust. In CI the server inherits the job's environment, so scope secrets to that step.
 - **It pins definitions, not behaviour.** A server that keeps its tool descriptions and schemas but changes what the tools do is not detected.
-- **It is not a poisoning detector.** It reports what changed; it does not judge whether text is malicious.
+- **It is not a poisoning detector.** It reports what changed and flags invisible/format characters; it does not detect poisoning written in plain text.
 - **Unpinned launchers drift on every release.** `npx -y pkg` or `uvx pkg` without a version pulls the latest server each run; pin versions (`pkg@1.2.3`) or expect drift.
 
 ## License

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fnmatch
+import unicodedata
 from typing import Any, Dict, Iterable, List, Tuple
 
 Finding = Tuple[str, str, str]  # (kind, path, detail)
@@ -54,6 +55,52 @@ def brief(value: Any, limit: int = 80) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
+def is_ignored(path: str, patterns: Iterable[str]) -> bool:
+    """A glob matches the path itself or one of its ancestors."""
+    return any(fnmatch.fnmatchcase(path, pat) or path.startswith(pat + ".") for pat in patterns)
+
+
+def _is_emoji(ch: str) -> bool:
+    cp = ord(ch)
+    return cp >= 0x1F000 or 0x2600 <= cp <= 0x27BF or cp == 0xFE0F
+
+
+def find_hidden(surface: Any, ignore: Iterable[str] = ()) -> List[Finding]:
+    """Flag invisible format characters (Unicode category Cf, which includes
+    the U+E0000 tag block) in every string of a surface.
+
+    A zero-width joiner between two emoji is allowed: that is how emoji
+    sequences such as families and flags are built.
+    """
+    patterns = list(ignore)
+    findings: List[Finding] = []
+
+    def scan(text: str, path: str) -> None:
+        counts: Dict[str, int] = {}
+        for i, ch in enumerate(text):
+            if unicodedata.category(ch) != "Cf":
+                continue
+            if ch == "\u200d" and 0 < i < len(text) - 1 and _is_emoji(text[i - 1]) and _is_emoji(text[i + 1]):
+                continue
+            key = f"U+{ord(ch):04X}"
+            counts[key] = counts.get(key, 0) + 1
+        if counts and not is_ignored(path, patterns):
+            findings.append(("hidden", path, ", ".join(f"{k} x{n}" for k, n in sorted(counts.items()))))
+
+    def walk(node: Any, path: List[str]) -> None:
+        if isinstance(node, str):
+            scan(node, ".".join(path))
+        elif isinstance(node, dict):
+            for k in sorted(node):
+                walk(node[k], path + [str(k)])
+        elif isinstance(node, list):
+            for i, x in enumerate(node):
+                walk(x, path + [str(i)])
+
+    walk(surface, [])
+    return findings
+
+
 def diff_surfaces(
     old: Dict[str, Any], new: Dict[str, Any], ignore: Iterable[str] = ()
 ) -> List[Finding]:
@@ -67,10 +114,7 @@ def diff_surfaces(
     findings: List[Finding] = []
 
     def suppressed(path: str) -> bool:
-        return any(
-            fnmatch.fnmatchcase(path, pat) or path.startswith(pat + ".")
-            for pat in patterns
-        )
+        return is_ignored(path, patterns)
 
     def walk(o: Any, n: Any, path: List[str]) -> None:
         here = ".".join(path)

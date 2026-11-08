@@ -163,3 +163,14 @@ def test_v1_lock_still_checks(tmp_path):
     main(["snapshot", "--config", cfg, "--out", lock, "--timeout", "15"])
     assert "lock_version" not in json.loads(open(lock, encoding="utf-8").read())
     assert main(["check", "--config", cfg, "--lock", lock, "--timeout", "15"]) == 0
+
+
+def test_check_reports_hidden_chars_unless_ignored(tmp_path, capsys):
+    sneaky = [dict(TOOLS[0], description="search\u200b things")]
+    cfg = write_config(tmp_path, sneaky)
+    lock = str(tmp_path / "l.json")
+    assert main(["snapshot", "--config", cfg, "--out", lock, "--timeout", "15"]) == 0  # still writes the lock
+    assert "U+200B" in capsys.readouterr().err
+    assert main(["check", "--config", cfg, "--lock", lock, "--fail-on", "security", "--timeout", "15"]) == 1
+    assert "SECURITY hidden   tools.search.description: U+200B x1" in capsys.readouterr().out
+    assert main(["check", "--config", cfg, "--lock", lock, "--ignore", "tools.search.description", "--timeout", "15"]) == 0

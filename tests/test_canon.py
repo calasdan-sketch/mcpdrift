@@ -85,3 +85,24 @@ def test_severity_labels():
     assert severity("changed", "tools.search.outputSchema.type") == "breaking"
     assert severity("changed", "server.version") == "info"
     assert severity("changed", "capabilities.x") == "breaking"  # unknown path fails closed
+
+
+def test_hidden_zero_width_in_description():
+    from mcpdrift.canon import find_hidden
+    s = surface([{"name": "t", "description": "read\u200bme", "inputSchema": {}}])
+    assert find_hidden(s) == [("hidden", "tools.t.description", "U+200B x1")]
+
+
+def test_hidden_tag_block_in_schema_property():
+    from mcpdrift.canon import find_hidden
+    s = surface([{"name": "t", "inputSchema": {"properties": {"q": {"description": "x\U000E0041\U000E0041\U000E0042"}}}}])
+    assert find_hidden(s) == [("hidden", "tools.t.inputSchema.properties.q.description", "U+E0041 x2, U+E0042 x1")]
+
+
+def test_hidden_ignores_normal_text_and_emoji_zwj():
+    from mcpdrift.canon import find_hidden
+    family = "\U0001F468\u200d\U0001F469\u200d\U0001F467"
+    s = surface([{"name": "t", "description": "Caf\u00e9 \U0001F600 " + family, "inputSchema": {}}])
+    assert find_hidden(s) == []
+    lone = surface([{"name": "t", "description": "a\u200db", "inputSchema": {}}])
+    assert len(find_hidden(lone)) == 1
