@@ -55,7 +55,7 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
     }
     text = json.dumps(lock, indent=2, sort_keys=True) + "\n"
     if args.out and args.out != "-":
-        with open(args.out, "w", encoding="utf-8") as fh:
+        with open(args.out, "w", encoding="utf-8", newline="\n") as fh:  # same bytes on every OS
             fh.write(text)
         print(f"mcpdrift: wrote {args.out}", file=sys.stderr)
     else:

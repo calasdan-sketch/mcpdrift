@@ -81,3 +81,42 @@ def test_env_passthrough():
     )
     s = fetch_surface({"command": [sys.executable, "-c", src], "env": {"TAG": "fromenv"}}, timeout=15)
     assert s["server"]["name"] == "fromenv"
+
+
+def test_non_ascii_descriptions_survive_on_any_platform():
+    # MCP stdio is UTF-8; the client must not decode with the OS locale
+    # (cp1252 on Windows mangles or crashes on these).
+    tools = [{"name": "arrow", "description": "a \u2192 b \u2713 \u6f22",
+              "inputSchema": {"type": "object"}}]
+    src = "import sys; sys.stdout.reconfigure(encoding='utf-8')\n" + FAKE_SERVER.replace(
+        "json.dumps({\"jsonrpc\": \"2.0\", \"id\": msg[\"id\"], \"result\": {\"tools\": TOOLS}})",
+        "json.dumps({\"jsonrpc\": \"2.0\", \"id\": msg[\"id\"], \"result\": {\"tools\": TOOLS}}, ensure_ascii=False)",
+    )
+    surface = fetch_surface({"command": [sys.executable, "-c", src, json.dumps(tools)]}, timeout=15)
+    assert surface["tools"]["arrow"]["description"] == "a \u2192 b \u2713 \u6f22"
+
+
+def _erroring_list_server(code):
+    return (
+        "import json,sys\n"
+        "for line in sys.stdin:\n"
+        " m=json.loads(line)\n"
+        " if m.get('method')=='initialize':\n"
+        "  print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':{'protocolVersion':'2024-11-05','capabilities':{'tools':{}},'serverInfo':{'name':'x','version':'0'}}}))\n"
+        " elif m.get('method')=='tools/list':\n"
+        f"  print(json.dumps({{'jsonrpc':'2.0','id':m['id'],'error':{{'code':{code},'message':'boom'}}}}))\n"
+        " elif 'id' in m:\n"
+        "  print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':{}}))\n"
+        " sys.stdout.flush()\n"
+    )
+
+
+def test_broken_tools_list_fails_instead_of_pinning_empty_surface():
+    # An internal error must not be recorded as "server has no tools".
+    with pytest.raises(MCPError):
+        fetch_surface({"command": [sys.executable, "-c", _erroring_list_server(-32603)]}, timeout=15)
+
+
+def test_method_not_found_yields_empty_section():
+    s = fetch_surface({"command": [sys.executable, "-c", _erroring_list_server(-32601)]}, timeout=15)
+    assert s["tools"] == {}

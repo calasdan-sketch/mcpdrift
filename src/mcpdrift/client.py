@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import shutil
 import subprocess
 import threading
 import time
@@ -21,6 +22,10 @@ PROTOCOL_VERSION = "2024-11-05"
 class MCPError(RuntimeError):
     """Server rejected a call, closed the pipe, or timed out."""
 
+    def __init__(self, message: str, code: Any = None) -> None:
+        super().__init__(message)
+        self.code = code  # JSON-RPC error code when the server sent one
+
 
 class StdioMCP:
     def __init__(
@@ -33,6 +38,9 @@ class StdioMCP:
             raise MCPError("server command is empty")
         merged = dict(os.environ)
         merged.update(env or {})
+        # Resolve via PATH(EXT) so `npx`/`uvx` launchers (npx.cmd on Windows)
+        # start the same way they do from Claude Desktop's config.
+        command = [shutil.which(command[0]) or command[0]] + list(command[1:])
         try:
             self.proc = subprocess.Popen(  # noqa: S603 - user's own config
                 command,
@@ -40,6 +48,7 @@ class StdioMCP:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 text=True,
+                encoding="utf-8",  # MCP stdio is UTF-8, not the OS locale
                 bufsize=1,
                 env=merged,
             )
@@ -86,7 +95,8 @@ class StdioMCP:
             if not isinstance(data, dict) or data.get("id") != self._id:
                 continue
             if "error" in data:
-                raise MCPError(f"{method}: {data['error']}")
+                err = data["error"]
+                raise MCPError(f"{method}: {err}", err.get("code") if isinstance(err, dict) else None)
             result = data.get("result")
             return result if isinstance(result, dict) else {}
 
@@ -103,11 +113,17 @@ class StdioMCP:
 
 
 def _list_or_empty(client: StdioMCP, method: str) -> List[Dict[str, Any]]:
-    """List a capability; servers without it answer method-not-found -> empty."""
+    """List a capability; servers without it answer method-not-found -> empty.
+
+    Any other failure (internal error, timeout, crash) propagates: recording
+    it as an empty section would pin a broken surface as the contract.
+    """
     try:
         result = client.request(method)
-    except MCPError:
-        return []
+    except MCPError as e:
+        if e.code == -32601:
+            return []
+        raise
     key = {"tools/list": "tools", "resources/list": "resources", "prompts/list": "prompts"}[method]
     items = result.get(key, [])
     return [x for x in items if isinstance(x, dict)]
