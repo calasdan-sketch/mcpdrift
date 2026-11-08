@@ -17,6 +17,7 @@ from typing import Any, Dict, List
 from .canon import build_surface
 
 PROTOCOL_VERSION = "2024-11-05"
+MAX_PAGES = 1000
 
 
 class MCPError(RuntimeError):
@@ -118,15 +119,26 @@ def _list_or_empty(client: StdioMCP, method: str) -> List[Dict[str, Any]]:
     Any other failure (internal error, timeout, crash) propagates: recording
     it as an empty section would pin a broken surface as the contract.
     """
-    try:
-        result = client.request(method)
-    except MCPError as e:
-        if e.code == -32601:
-            return []
-        raise
     key = {"tools/list": "tools", "resources/list": "resources", "prompts/list": "prompts"}[method]
-    items = result.get(key, [])
-    return [x for x in items if isinstance(x, dict)]
+    items: List[Dict[str, Any]] = []
+    cursor = None
+    seen = set()
+    # Follow nextCursor: pinning page 1 only would let later pages drift unseen.
+    for _ in range(MAX_PAGES):
+        try:
+            result = client.request(method, {"cursor": cursor} if cursor else None)
+        except MCPError as e:
+            if e.code == -32601 and cursor is None:
+                return []
+            raise
+        items.extend(x for x in result.get(key, []) if isinstance(x, dict))
+        cursor = result.get("nextCursor")
+        if not cursor:
+            return items
+        if not isinstance(cursor, str) or cursor in seen:
+            break
+        seen.add(cursor)
+    raise MCPError(f"{method}: pagination did not terminate (repeated cursor or over {MAX_PAGES} pages)")
 
 
 def fetch_surface(server: Dict[str, Any], timeout: float = 20.0) -> Dict[str, Any]:

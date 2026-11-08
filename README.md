@@ -57,7 +57,7 @@ Make that step a required status check: exit `1` (drift) or `2` (lock missing, s
 
 ## How it works
 
-`mcpdrift` launches the configured server, speaks newline-delimited JSON-RPC over stdio (the MCP stdio transport): `initialize` → `notifications/initialized` → `tools/list` + `resources/list` + `prompts/list`. A listing the server answers with JSON-RPC method-not-found (`-32601`) yields an empty section; any other error, timeout or crash fails the run instead of pinning an empty surface. The result is canonicalized (keys sorted recursively) so comparisons are stable, then diffed structurally against the lockfile.
+`mcpdrift` launches the configured server, speaks newline-delimited JSON-RPC over stdio (the MCP stdio transport): `initialize` → `notifications/initialized` → `tools/list` + `resources/list` + `prompts/list`. Paginated listings are followed through every `nextCursor`; a repeated cursor or more than 1000 pages fails the run (exit `2`) rather than pinning a partial surface. A listing the server answers with JSON-RPC method-not-found (`-32601`) yields an empty section; any other error, timeout or crash fails the run instead of pinning an empty surface. The result is canonicalized (keys sorted recursively) so comparisons are stable, then diffed structurally against the lockfile.
 
 ## Notes
 
