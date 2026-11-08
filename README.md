@@ -83,6 +83,18 @@ Patterns are globs matched against the dotted path (`server.*`, `tools.*`, `prom
 
 Make that step a required status check: exit `1` (drift) or `2` (lock missing, server failed to start or answer) blocks the merge that bumped the server. Add `--json` for machine-readable findings.
 
+#### GitHub Action
+
+```yaml
+- uses: actions/checkout@v4
+- id: mcpdrift
+  uses: calasdan-sketch/mcpdrift@<commit-sha>   # pin by SHA
+  with:
+    lock: mcp.lock.json        # also: config, server, fail-on, ignore (one glob per line), version
+```
+
+The action runs `mcpdrift check --json`, writes the findings as a table to the job summary, and sets the outputs `drift` (`'true'`/`'false'`) and `report` (path of the JSON report). It fails the step on drift (per `fail-on`) and on any run error. With `version` empty (the default) it installs mcpdrift from the action's own source at the pinned commit, so the CLI always matches the action; set `version` to install a PyPI release instead (0.1.0, the release currently on PyPI, predates `--fail-on` and will not work with this action). A `--all` lock is detected from the lockfile, so there is no separate input for it. It sets up Python 3.12 with `actions/setup-python` pinned by SHA and makes no network calls beyond `pip install`.
+
 ## How it works
 
 `mcpdrift` launches the configured server, speaks newline-delimited JSON-RPC over stdio (the MCP stdio transport): `initialize` → `notifications/initialized` → `tools/list` + `resources/list` + `prompts/list`. Paginated listings are followed through every `nextCursor`; a repeated cursor or more than 1000 pages fails the run (exit `2`) rather than pinning a partial surface. A listing the server answers with JSON-RPC method-not-found (`-32601`) yields an empty section; any other error, timeout or crash fails the run instead of pinning an empty surface. The result is canonicalized (keys sorted recursively) so comparisons are stable, then diffed structurally against the lockfile.

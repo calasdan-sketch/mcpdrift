@@ -1,0 +1,88 @@
+name: mcpdrift check
+description: Fail the job when an MCP server's tool surface drifts from its lockfile.
+branding:
+  icon: lock
+  color: gray-dark
+inputs:
+  config:
+    description: MCP config file with mcpServers
+    default: .mcp.json
+  lock:
+    description: Lockfile written by `mcpdrift snapshot` (a `--all` lock checks every server)
+    default: mcp.lock.json
+  server:
+    description: Server name inside the config (single-server locks only; defaults to the one in the lock)
+    default: ""
+  fail-on:
+    description: any | breaking | security
+    default: any
+  ignore:
+    description: Newline-separated glob patterns of paths to ignore
+    default: ""
+  version:
+    description: mcpdrift version from PyPI (e.g. 0.2.0). Empty installs mcpdrift from this action's own source, so the CLI always matches the action.
+    default: ""
+outputs:
+  drift:
+    description: "'true' when findings reached --fail-on, else 'false'"
+    value: ${{ steps.check.outputs.drift }}
+  report:
+    description: Path of the JSON findings report
+    value: ${{ steps.check.outputs.report }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      with:
+        python-version: "3.12"
+    - name: Install mcpdrift
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        if [ -n "$VERSION" ]; then
+          python -m pip install --disable-pip-version-check "mcpdrift==$VERSION"
+        else
+          python -m pip install --disable-pip-version-check "$GITHUB_ACTION_PATH"
+        fi
+    - name: Check
+      id: check
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        LOCK: ${{ inputs.lock }}
+        SERVER: ${{ inputs.server }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        IGNORE: ${{ inputs.ignore }}
+      run: |
+        report="$RUNNER_TEMP/mcpdrift.json"
+        args=(check --config "$CONFIG" --lock "$LOCK" --fail-on "$FAIL_ON" --json)
+        if [ -n "$SERVER" ]; then args+=(--server "$SERVER"); fi
+        while IFS= read -r pat; do
+          if [ -n "$pat" ]; then args+=(--ignore "$pat"); fi
+        done <<< "$IGNORE"
+        set +e
+        mcpdrift "${args[@]}" | tee "$report"
+        code=${PIPESTATUS[0]}
+        set -e
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
+          echo "drift=false" >> "$GITHUB_OUTPUT"
+          echo "mcpdrift could not run (exit $code): see the log above" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+        fi
+        if [ "$code" -eq 1 ]; then echo "drift=true" >> "$GITHUB_OUTPUT"; else echo "drift=false" >> "$GITHUB_OUTPUT"; fi
+        python - "$report" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+        import json, sys
+        findings = json.load(open(sys.argv[1], encoding="utf-8"))["findings"]
+        print("### mcpdrift")
+        if not findings:
+            print("No drift.")
+        else:
+            print("| severity | kind | path | detail |")
+            print("|---|---|---|---|")
+            for f in findings:
+                cells = [f["severity"], f["kind"], f["path"], f["detail"]]
+                print("| " + " | ".join("`" + c.replace("|", "\\|").replace("`", "'") + "`" for c in cells) + " |")
+        PY
+        exit "$code"

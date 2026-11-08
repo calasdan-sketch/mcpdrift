@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "fixture": { "command": "python", "args": ["tests/fixtures/fake_server.py"] }
+  }
+}

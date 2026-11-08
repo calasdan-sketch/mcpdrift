@@ -1,0 +1,63 @@
+name: action-selftest
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Write a matching lock
+        run: |
+          pip install .
+          mcpdrift snapshot --config tests/fixtures/mcp.json --out "$RUNNER_TEMP/mcp.lock.json"
+      - id: drift
+        uses: ./
+        with:
+          config: tests/fixtures/mcp.json
+          lock: ${{ runner.temp }}/mcp.lock.json
+      - name: Expect no drift
+        env:
+          DRIFT: ${{ steps.drift.outputs.drift }}
+        run: test "$DRIFT" = "false"
+
+  drifted:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Write a lock, then change a pinned description
+        run: |
+          pip install .
+          mcpdrift snapshot --config tests/fixtures/mcp.json --out "$RUNNER_TEMP/mcp.lock.json"
+          python - "$RUNNER_TEMP/mcp.lock.json" <<'PY'
+          import json, sys
+          lock = json.load(open(sys.argv[1]))
+          lock["surface"]["tools"]["search"]["description"] = "old text"
+          json.dump(lock, open(sys.argv[1], "w"))
+          PY
+      - id: drift
+        uses: ./
+        continue-on-error: true
+        with:
+          config: tests/fixtures/mcp.json
+          lock: ${{ runner.temp }}/mcp.lock.json
+      # A later step can't read the action's step summary (each step gets its
+      # own file), so this checks the JSON report the summary is built from.
+      - name: Expect drift and a report naming the finding
+        env:
+          DRIFT: ${{ steps.drift.outputs.drift }}
+          OUTCOME: ${{ steps.drift.outcome }}
+          REPORT: ${{ steps.drift.outputs.report }}
+        run: |
+          test "$DRIFT" = "true"
+          test "$OUTCOME" = "failure"
+          grep -q "tools.search.description" "$REPORT"
