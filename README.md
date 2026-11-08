@@ -63,6 +63,16 @@ Make that step a required status check: exit `1` (drift) or `2` (lock missing, s
 
 - Snapshots are local and offline-friendly; nothing phones home.
 - The lockfile records `server.version`, so an honest version bump shows as a one-line drift you can `--ignore` if you only care about the schema.
+- Exit codes: `0` clean, `1` drift, `2` anything else (bad or missing config, unknown `--server`, missing lock, server failed). A config typo never looks like drift.
+- When the server fails, the last 20 lines of its stderr are appended to the error. On success its stderr is not printed.
+
+## Limitations (honest)
+
+- **stdio only.** Servers reachable only over HTTP are not supported yet.
+- **`snapshot` and `check` execute the server command** from your config. Only run configs you trust. In CI the server inherits the job's environment, so scope secrets to that step.
+- **It pins definitions, not behaviour.** A server that keeps its tool descriptions and schemas but changes what the tools do is not detected.
+- **It is not a poisoning detector.** It reports what changed; it does not judge whether text is malicious.
+- **Unpinned launchers drift on every release.** `npx -y pkg` or `uvx pkg` without a version pulls the latest server each run; pin versions (`pkg@1.2.3`) or expect drift.
 
 ## License
 

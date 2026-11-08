@@ -173,3 +173,26 @@ def test_page_two_change_is_drift():
 def test_repeated_cursor_fails_instead_of_looping():
     with pytest.raises(MCPError, match="pagination"):
         fetch_surface({"command": paged_cmd(PAGES, stuck=True)}, timeout=15)
+
+
+def test_server_stderr_is_shown_when_it_dies():
+    src = "import sys; sys.stderr.write('boom: missing API key\n'); sys.stderr.flush(); sys.exit(3)"
+    with pytest.raises(MCPError, match="boom"):
+        fetch_surface({"command": [sys.executable, "-c", src]}, timeout=15)
+
+
+def test_client_info_reports_package_version():
+    import mcpdrift
+    src = (
+        "import json,sys\n"
+        "for line in sys.stdin:\n"
+        " m=json.loads(line)\n"
+        " if m.get('method')=='initialize':\n"
+        "  v=m['params']['clientInfo']['version']\n"
+        "  print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':{'protocolVersion':'2024-11-05','capabilities':{},'serverInfo':{'name':v,'version':'0'}}}))\n"
+        " elif 'id' in m:\n"
+        "  print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':{}}))\n"
+        " sys.stdout.flush()\n"
+    )
+    s = fetch_surface({"command": [sys.executable, "-c", src]}, timeout=15)
+    assert s["server"]["name"] == mcpdrift.__version__

@@ -12,8 +12,10 @@ import shutil
 import subprocess
 import threading
 import time
+from collections import deque
 from typing import Any, Dict, List
 
+from . import __version__
 from .canon import build_surface
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -47,7 +49,7 @@ class StdioMCP:
                 command,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 text=True,
                 encoding="utf-8",  # MCP stdio is UTF-8, not the OS locale
                 bufsize=1,
@@ -60,12 +62,27 @@ class StdioMCP:
         self._lines: "queue.Queue[str]" = queue.Queue()
         self._reader = threading.Thread(target=self._pump, daemon=True)
         self._reader.start()
+        # Drained continuously (a full pipe would block the server); only the
+        # tail is kept, and only shown when the run fails.
+        self._stderr: "deque[str]" = deque(maxlen=20)
+        self._err_reader = threading.Thread(target=self._pump_stderr, daemon=True)
+        self._err_reader.start()
 
     def _pump(self) -> None:
         assert self.proc.stdout is not None
         for line in self.proc.stdout:
             self._lines.put(line)
         self._lines.put("")  # EOF sentinel
+
+    def _pump_stderr(self) -> None:
+        assert self.proc.stderr is not None
+        for line in self.proc.stderr:
+            self._stderr.append(line.rstrip("\n"))
+
+    def stderr_tail(self) -> str:
+        if self.proc.poll() is not None:
+            self._err_reader.join(timeout=1)  # let a dead server's last words arrive
+        return "\n".join(self._stderr)
 
     def _send(self, payload: Dict[str, Any]) -> None:
         assert self.proc.stdin is not None
@@ -158,7 +175,7 @@ def fetch_surface(server: Dict[str, Any], timeout: float = 20.0) -> Dict[str, An
             {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
-                "clientInfo": {"name": "mcpdrift", "version": "0.1.0"},
+                "clientInfo": {"name": "mcpdrift", "version": __version__},
             },
         )
         client.notify("notifications/initialized")
@@ -166,5 +183,10 @@ def fetch_surface(server: Dict[str, Any], timeout: float = 20.0) -> Dict[str, An
         resources = _list_or_empty(client, "resources/list")
         prompts = _list_or_empty(client, "prompts/list")
         return build_surface(init, tools, resources, prompts)
+    except MCPError as e:
+        tail = client.stderr_tail()
+        if not tail:
+            raise
+        raise MCPError(f"{e}\nserver stderr (last 20 lines):\n{tail}", e.code) from e
     finally:
         client.close()

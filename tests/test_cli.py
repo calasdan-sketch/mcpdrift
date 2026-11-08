@@ -1,10 +1,11 @@
 """CLI-level tests: snapshot writes a lock, check exits 1 on drift."""
 import json
+import sys
 
 import pytest
 
 from mcpdrift.cli import main
-from tests.test_client import TOOLS, server_cmd
+from tests.test_client import FAKE_SERVER, TOOLS, server_cmd
 
 
 def write_config(tmp_path, tools, name="demo"):
@@ -59,13 +60,27 @@ def test_missing_lock_is_usage_error(tmp_path, capsys):
 
 def test_unknown_server_is_usage_error(tmp_path, capsys):
     cfg = write_config(tmp_path, TOOLS)
-    with pytest.raises(SystemExit):
-        main(["snapshot", "--config", cfg, "--server", "ghost"])
+    assert main(["snapshot", "--config", cfg, "--server", "ghost"]) == 2
+    assert "ghost" in capsys.readouterr().err
 
 
 def test_multi_server_requires_name(tmp_path):
     cfg = tmp_path / "multi.json"
     cmd = server_cmd(TOOLS)
     cfg.write_text(json.dumps({"mcpServers": {"a": {"command": cmd}, "b": {"command": cmd}}}), encoding="utf-8")
-    with pytest.raises(SystemExit):
-        main(["snapshot", "--config", str(cfg)])
+    assert main(["snapshot", "--config", str(cfg)]) == 2
+
+
+def test_missing_config_exits_2_not_1(tmp_path, capsys):
+    # exit 1 means drift; a config typo must not look like drift in CI
+    assert main(["snapshot", "--config", str(tmp_path / "nope.json")]) == 2
+    assert "config not found" in capsys.readouterr().err
+
+
+def test_success_prints_no_server_stderr(tmp_path, capsys):
+    src = "import sys; sys.stderr.write('chatty startup' + chr(10)); sys.stderr.flush()\n" + FAKE_SERVER
+    noisy = [sys.executable, "-c", src, json.dumps(TOOLS)]
+    cfg = tmp_path / "noisy.json"
+    cfg.write_text(json.dumps({"mcpServers": {"n": {"command": noisy}}}), encoding="utf-8")
+    assert main(["snapshot", "--config", str(cfg), "--out", str(tmp_path / "l.json"), "--timeout", "15"]) == 0
+    assert "server stderr" not in capsys.readouterr().err

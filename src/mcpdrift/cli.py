@@ -14,20 +14,24 @@ from .client import MCPError, fetch_surface
 USAGE_EXIT = 2
 
 
+class UsageError(Exception):
+    """Bad config or arguments: exit 2, never 1 (1 means drift)."""
+
+
 def load_servers(config_path: str) -> Dict[str, Dict[str, Any]]:
     """Read a Claude-Desktop-style or plain {name: server} config."""
     try:
         with open(config_path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
     except FileNotFoundError:
-        raise SystemExit(f"mcpdrift: config not found: {config_path}")
+        raise UsageError(f"config not found: {config_path}")
     except json.JSONDecodeError as e:
-        raise SystemExit(f"mcpdrift: config is not valid JSON: {e}")
+        raise UsageError(f"config is not valid JSON: {e}")
     if not isinstance(data, dict):
-        raise SystemExit("mcpdrift: config must be a JSON object")
+        raise UsageError("config must be a JSON object")
     servers = data.get("mcpServers") or data.get("servers") or data
     if not isinstance(servers, dict) or not servers:
-        raise SystemExit("mcpdrift: no servers found in config")
+        raise UsageError("no servers found in config")
     return {k: v for k, v in servers.items() if isinstance(v, dict)}
 
 
@@ -35,12 +39,12 @@ def pick_server(servers: Dict[str, Dict[str, Any]], name: str | None) -> Dict[st
     if name is None:
         if len(servers) == 1:
             return next(iter(servers.values()))
-        raise SystemExit(
-            "mcpdrift: config has several servers, name one with --server: "
+        raise UsageError(
+            "config has several servers, name one with --server: "
             + ", ".join(sorted(servers))
         )
     if name not in servers:
-        raise SystemExit(f"mcpdrift: server {name!r} not in config (have: {', '.join(sorted(servers))})")
+        raise UsageError(f"server {name!r} not in config (have: {', '.join(sorted(servers))})")
     return servers[name]
 
 
@@ -111,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         return args.func(args)
-    except MCPError as e:
+    except (MCPError, UsageError) as e:
         print(f"mcpdrift: {e}", file=sys.stderr)
         return USAGE_EXIT
 
