@@ -48,6 +48,15 @@ BREAKING changed  tools.search.inputSchema.properties.q.type: 'string' -> 'integ
 
 `--fail-on any` (default) exits `1` on any finding. `--fail-on breaking` exits `1` on breaking or security findings; `--fail-on security` only on security findings. Every finding is still printed. The labels are a fixed path rule, not an assessment of whether a change is malicious. In `--json` output each finding is an object: `{"kind", "path", "detail", "severity"}`.
 
+### Several servers in one lock
+
+```bash
+mcpdrift snapshot --all --config .mcp.json --out mcp.lock.json
+mcpdrift check --config .mcp.json --lock mcp.lock.json
+```
+
+`--all` snapshots every server in the config, one after another, into a version-2 lock. `check` reads the lock version itself. Finding paths are prefixed with the server name (`github.tools.search.description`), and `--ignore` globs match the prefixed path. A server in the lock but missing from the config is a `removed` finding; a server in the config but not in the lock is `added` (both labelled breaking). If any server fails to start or answer, the run exits `2` and the error names that server. Single-server locks keep working unchanged.
+
 ### Ignoring intentional changes
 
 ```bash

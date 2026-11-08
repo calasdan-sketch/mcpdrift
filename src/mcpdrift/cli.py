@@ -48,15 +48,30 @@ def pick_server(servers: Dict[str, Dict[str, Any]], name: str | None) -> Dict[st
     return servers[name]
 
 
+def fetch_all(servers: Dict[str, Dict[str, Any]], timeout: float) -> Dict[str, Any]:
+    """Snapshot every server in turn; a failure names the server."""
+    out = {}
+    for name in sorted(servers):
+        try:
+            out[name] = fetch_surface(servers[name], timeout=timeout)
+        except MCPError as e:
+            raise MCPError(f"server {name!r}: {e}", e.code) from e
+    return out
+
+
 def cmd_snapshot(args: argparse.Namespace) -> int:
-    server = pick_server(load_servers(args.config), args.server)
-    surface = fetch_surface(server, timeout=args.timeout)
-    lock = {
-        "mcpdrift": __version__,
-        "server": args.server or next(iter(load_servers(args.config))),
-        "snapshot_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        "surface": surface,
-    }
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    if args.all:
+        servers = fetch_all(load_servers(args.config), args.timeout)
+        lock = {"mcpdrift": __version__, "lock_version": 2, "snapshot_at": now, "servers": servers}
+    else:
+        server = pick_server(load_servers(args.config), args.server)
+        lock = {
+            "mcpdrift": __version__,
+            "server": args.server or next(iter(load_servers(args.config))),
+            "snapshot_at": now,
+            "surface": fetch_surface(server, timeout=args.timeout),
+        }
     text = json.dumps(lock, indent=2, sort_keys=True) + "\n"
     if args.out and args.out != "-":
         with open(args.out, "w", encoding="utf-8", newline="\n") as fh:  # same bytes on every OS
@@ -74,6 +89,12 @@ def cmd_check(args: argparse.Namespace) -> int:
     except FileNotFoundError:
         print(f"mcpdrift: lock not found: {args.lock} (run `mcpdrift snapshot` first)", file=sys.stderr)
         return USAGE_EXIT
+    if lock.get("lock_version") == 2:
+        # Diffing {server: surface} maps prefixes every path with "<server>."
+        # and turns a server missing from the config into a "removed" finding.
+        live_all = fetch_all(load_servers(args.config), args.timeout)
+        found = diff_surfaces(lock.get("servers", {}), live_all, ignore=args.ignore or [])
+        return report(found, args, prefixed=True)
     server = pick_server(load_servers(args.config), args.server or lock.get("server"))
     live = fetch_surface(server, timeout=args.timeout)
     found = diff_surfaces(lock.get("surface", {}), live, ignore=args.ignore or [])
@@ -83,9 +104,14 @@ def cmd_check(args: argparse.Namespace) -> int:
 FAIL_ON = {"any": SEVERITIES, "breaking": ("security", "breaking"), "security": ("security",)}
 
 
-def report(found: List[Finding], args: argparse.Namespace) -> int:
+def report(found: List[Finding], args: argparse.Namespace, prefixed: bool = False) -> int:
     """Print findings with severities; exit 1 when one reaches --fail-on."""
-    findings = [{"kind": k, "path": p, "detail": d, "severity": severity(k, p)} for k, p, d in found]
+    findings = [
+        {"kind": k, "path": p, "detail": d,
+         # a bare "<server>" path (server added/removed) falls through to breaking
+         "severity": severity(k, p.partition(".")[2] if prefixed else p)}
+        for k, p, d in found
+    ]
     if args.json:
         print(json.dumps({"drift": bool(findings), "findings": findings}, indent=2))
     elif not findings:
@@ -109,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("snapshot", help="record the server's current surface to a lockfile")
     s.add_argument("--config", required=True, help="JSON config with mcpServers (e.g. .mcp.json)")
     s.add_argument("--server", help="server name inside the config (required if several)")
+    s.add_argument("--all", action="store_true", help="snapshot every server in the config into one lock")
     s.add_argument("--out", default="-", help="lockfile path (default: stdout)")
     s.add_argument("--timeout", type=float, default=20.0)
     s.set_defaults(func=cmd_snapshot)

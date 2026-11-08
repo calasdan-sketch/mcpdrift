@@ -114,3 +114,52 @@ def test_json_findings_carry_severity(tmp_path, capsys):
     payload = json.loads(capsys.readouterr().out)
     assert payload["findings"] == [{"kind": "changed", "path": "server.version",
                                     "detail": "'1.0' -> '2.0'", "severity": "info"}]
+
+
+def _multi_config(tmp_path, name, servers):
+    cfg = tmp_path / f"{name}.json"
+    cfg.write_text(json.dumps({"mcpServers": {k: {"command": v} for k, v in servers.items()}}), encoding="utf-8")
+    return str(cfg)
+
+
+def test_all_snapshots_every_server_and_prefixes_findings(tmp_path, capsys):
+    lock = str(tmp_path / "all.lock.json")
+    cfg = _multi_config(tmp_path, "c1", {"a": server_cmd(TOOLS), "b": server_cmd(TOOLS)})
+    assert main(["snapshot", "--all", "--config", cfg, "--out", lock, "--timeout", "15"]) == 0
+    data = json.loads(open(lock, encoding="utf-8").read())
+    assert data["lock_version"] == 2 and set(data["servers"]) == {"a", "b"}
+    assert main(["check", "--config", cfg, "--lock", lock, "--timeout", "15"]) == 0
+    capsys.readouterr()
+    mutated = [dict(TOOLS[0], description="changed")]
+    cfg2 = _multi_config(tmp_path, "c2", {"a": server_cmd(TOOLS), "b": server_cmd(mutated)})
+    assert main(["check", "--config", cfg2, "--lock", lock, "--json", "--timeout", "15"]) == 1
+    findings = json.loads(capsys.readouterr().out)["findings"]
+    assert [f["path"] for f in findings] == ["b.tools.search.description"]
+    assert findings[0]["severity"] == "security"
+    assert main(["check", "--config", cfg2, "--lock", lock, "--ignore", "b.tools.*", "--timeout", "15"]) == 0
+
+
+def test_all_removed_server_is_breaking(tmp_path, capsys):
+    lock = str(tmp_path / "all.lock.json")
+    main(["snapshot", "--all", "--config", _multi_config(tmp_path, "c1", {"a": server_cmd(TOOLS), "b": server_cmd(TOOLS)}),
+          "--out", lock, "--timeout", "15"])
+    capsys.readouterr()
+    only_a = _multi_config(tmp_path, "c2", {"a": server_cmd(TOOLS)})
+    assert main(["check", "--config", only_a, "--lock", lock, "--json", "--timeout", "15"]) == 1
+    findings = json.loads(capsys.readouterr().out)["findings"]
+    assert [(f["kind"], f["path"], f["severity"]) for f in findings] == [("removed", "b", "breaking")]
+
+
+def test_all_names_the_failing_server(tmp_path, capsys):
+    crash = [sys.executable, "-c", "import sys; sys.exit(1)"]
+    cfg = _multi_config(tmp_path, "c1", {"a": server_cmd(TOOLS), "b": crash})
+    assert main(["snapshot", "--all", "--config", cfg, "--timeout", "15"]) == 2
+    assert "'b'" in capsys.readouterr().err
+
+
+def test_v1_lock_still_checks(tmp_path):
+    cfg = write_config(tmp_path, TOOLS)
+    lock = str(tmp_path / "v1.json")
+    main(["snapshot", "--config", cfg, "--out", lock, "--timeout", "15"])
+    assert "lock_version" not in json.loads(open(lock, encoding="utf-8").read())
+    assert main(["check", "--config", cfg, "--lock", lock, "--timeout", "15"]) == 0
