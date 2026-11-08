@@ -5,10 +5,10 @@ import argparse
 import datetime
 import json
 import sys
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from . import __version__
-from .canon import diff_surfaces
+from .canon import SEVERITIES, Finding, diff_surfaces, severity
 from .client import MCPError, fetch_surface
 
 USAGE_EXIT = 2
@@ -76,16 +76,26 @@ def cmd_check(args: argparse.Namespace) -> int:
         return USAGE_EXIT
     server = pick_server(load_servers(args.config), args.server or lock.get("server"))
     live = fetch_surface(server, timeout=args.timeout)
-    findings = diff_surfaces(lock.get("surface", {}), live, ignore=args.ignore or [])
+    found = diff_surfaces(lock.get("surface", {}), live, ignore=args.ignore or [])
+    return report(found, args)
+
+
+FAIL_ON = {"any": SEVERITIES, "breaking": ("security", "breaking"), "security": ("security",)}
+
+
+def report(found: List[Finding], args: argparse.Namespace) -> int:
+    """Print findings with severities; exit 1 when one reaches --fail-on."""
+    findings = [{"kind": k, "path": p, "detail": d, "severity": severity(k, p)} for k, p, d in found]
     if args.json:
         print(json.dumps({"drift": bool(findings), "findings": findings}, indent=2))
     elif not findings:
         print("no drift")
     else:
-        for kind, path, detail in findings:
-            print(f"{kind:8} {path}: {detail}")
-        print(f"\n{len(findings)} drift finding(s)", file=sys.stderr)
-    return 1 if findings else 0
+        for f in findings:
+            print(f"{f['severity'].upper():8} {f['kind']:8} {f['path']}: {f['detail']}")
+        counts = ", ".join(f"{sum(f['severity'] == s for f in findings)} {s}" for s in SEVERITIES)
+        print(f"\n{len(findings)} drift finding(s): {counts}", file=sys.stderr)
+    return 1 if any(f["severity"] in FAIL_ON[args.fail_on] for f in findings) else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -109,6 +119,10 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--lock", required=True, help="lockfile produced by `snapshot`")
     c.add_argument("--ignore", action="append", help="glob pattern of paths to ignore (repeatable)")
     c.add_argument("--json", action="store_true", help="machine-readable findings")
+    c.add_argument(
+        "--fail-on", choices=tuple(FAIL_ON), default="any",
+        help="exit 1 on any finding (default), on breaking or security findings, or on security only",
+    )
     c.add_argument("--timeout", type=float, default=20.0)
     c.set_defaults(func=cmd_check)
 

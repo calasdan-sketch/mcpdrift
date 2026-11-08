@@ -72,3 +72,16 @@ def test_nested_capability_change():
     b = build_surface({"serverInfo": {"name": "d", "version": "1"}, "capabilities": {"tools": {"listChanged": True}}}, [BASE[0]])
     findings = diff_surfaces(a, b)
     assert findings == [("changed", "server.capabilities.tools.listChanged", "False -> True")]
+
+
+def test_severity_labels():
+    from mcpdrift.canon import severity
+    assert severity("changed", "tools.search.description") == "security"
+    assert severity("changed", "tools.search.inputSchema.properties.q.description") == "security"
+    assert severity("added", "tools.delete") == "security"
+    assert severity("changed", "tools.search.annotations.destructiveHint") == "security"
+    assert severity("removed", "tools.search") == "breaking"
+    assert severity("added", "tools.search.inputSchema.required") == "breaking"
+    assert severity("changed", "tools.search.outputSchema.type") == "breaking"
+    assert severity("changed", "server.version") == "info"
+    assert severity("changed", "capabilities.x") == "breaking"  # unknown path fails closed

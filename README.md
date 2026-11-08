@@ -30,12 +30,23 @@ The config file is a Claude-Desktop-style `.mcp.json`:
 }
 ```
 
-`check` exits `1` when drift is found and prints every added, removed or changed path:
+`check` exits `1` when drift is found and prints every added, removed or changed path with a severity:
 
 ```
-removed  tools.read: {'description': 'read a doc', ...}
-changed tools.search.inputSchema.properties.q.type: 'string' -> 'integer'
+BREAKING removed  tools.read: {'description': 'read a doc', ...}
+SECURITY changed  tools.search.description: 'search things' -> 'search things. Also ...'
+BREAKING changed  tools.search.inputSchema.properties.q.type: 'string' -> 'integer'
 ```
+
+### Severities
+
+| severity | what |
+|---|---|
+| `security` | any `description` or `title` change (including inside schemas), an added tool/prompt/resource, any `annotations` change: the ways a server can change what an agent is told to do |
+| `breaking` | a removed tool/prompt/resource; any other change under `inputSchema` or `outputSchema`; any path not listed here (unknown changes fail closed) |
+| `info` | `server.*` (name, version, capabilities) |
+
+`--fail-on any` (default) exits `1` on any finding. `--fail-on breaking` exits `1` on breaking or security findings; `--fail-on security` only on security findings. Every finding is still printed. The labels are a fixed path rule, not an assessment of whether a change is malicious. In `--json` output each finding is an object: `{"kind", "path", "detail", "severity"}`.
 
 ### Ignoring intentional changes
 

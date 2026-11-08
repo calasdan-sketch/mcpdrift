@@ -92,3 +92,24 @@ def diff_surfaces(
 
     walk(old, new, [])
     return findings
+
+
+SEVERITIES = ("security", "breaking", "info")
+
+
+def severity(kind: str, path: str) -> str:
+    """Label a finding: security (rug-pull vectors), breaking, or info.
+
+    Unknown paths are "breaking" so a new kind of change fails closed.
+    """
+    parts = path.split(".")
+    if kind == "hidden":
+        return "security"
+    if parts[0] == "server":
+        return "info"
+    if parts[0] in ("tools", "resources", "prompts"):
+        if len(parts) == 2:
+            return "security" if kind == "added" else "breaking"
+        if parts[-1] in ("description", "title") or "annotations" in parts:
+            return "security"
+    return "breaking"
