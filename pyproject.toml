@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcpdrift"
-version = "0.1.0"
+version = "0.2.0"
 description = "Pin your MCP servers' tool surface in a lockfile and fail CI when it drifts"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
-authors = [{ name = "calasdan-sketch" }]
+authors = [{ name = "Calas Automations", email = "calasdan-sketch@users.noreply.github.com" }]
 keywords = ["mcp", "model-context-protocol", "lockfile", "drift", "ci", "agents"]
 classifiers = [
     "Programming Language :: Python :: 3",

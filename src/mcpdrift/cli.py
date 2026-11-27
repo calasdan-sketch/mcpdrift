@@ -12,6 +12,8 @@ from .canon import SEVERITIES, Finding, diff_surfaces, find_hidden, severity
 from .client import MCPError, fetch_surface
 
 USAGE_EXIT = 2
+DEFAULT_CONFIG = ".mcp.json"
+DEFAULT_LOCK = "mcp.lock.json"
 
 
 class UsageError(Exception):
@@ -24,7 +26,8 @@ def load_servers(config_path: str) -> Dict[str, Dict[str, Any]]:
         with open(config_path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
     except FileNotFoundError:
-        raise UsageError(f"config not found: {config_path}")
+        hint = "" if config_path != DEFAULT_CONFIG else " (run mcpdrift in the folder that has your .mcp.json, or pass --config <file>)"
+        raise UsageError(f"config not found: {config_path}{hint}")
     except json.JSONDecodeError as e:
         raise UsageError(f"config is not valid JSON: {e}")
     if not isinstance(data, dict):
@@ -79,7 +82,9 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
     if args.out and args.out != "-":
         with open(args.out, "w", encoding="utf-8", newline="\n") as fh:  # same bytes on every OS
             fh.write(text)
-        print(f"mcpdrift: wrote {args.out}", file=sys.stderr)
+        n = len(lock["servers"]) if "servers" in lock else 1
+        print(f"mcpdrift: wrote {args.out} ({n} server{'s' if n != 1 else ''}). "
+              f"Commit it, then run `mcpdrift check` in CI.", file=sys.stderr)
     else:
         sys.stdout.write(text)
     return 0
@@ -138,17 +143,17 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("snapshot", help="record the server's current surface to a lockfile")
-    s.add_argument("--config", required=True, help="JSON config with mcpServers (e.g. .mcp.json)")
+    s.add_argument("--config", default=DEFAULT_CONFIG, help="JSON config with mcpServers (default: .mcp.json)")
     s.add_argument("--server", help="server name inside the config (required if several)")
     s.add_argument("--all", action="store_true", help="snapshot every server in the config into one lock")
-    s.add_argument("--out", default="-", help="lockfile path (default: stdout)")
+    s.add_argument("--out", default=DEFAULT_LOCK, help="lockfile path (default: mcp.lock.json; '-' prints to stdout)")
     s.add_argument("--timeout", type=float, default=20.0)
     s.set_defaults(func=cmd_snapshot)
 
     c = sub.add_parser("check", help="diff the live surface against a lockfile; exit 1 on drift")
-    c.add_argument("--config", required=True)
+    c.add_argument("--config", default=DEFAULT_CONFIG, help="JSON config with mcpServers (default: .mcp.json)")
     c.add_argument("--server", help="defaults to the server recorded in the lockfile")
-    c.add_argument("--lock", required=True, help="lockfile produced by `snapshot`")
+    c.add_argument("--lock", default=DEFAULT_LOCK, help="lockfile produced by `snapshot` (default: mcp.lock.json)")
     c.add_argument("--ignore", action="append", help="glob pattern of paths to ignore (repeatable)")
     c.add_argument("--json", action="store_true", help="machine-readable findings")
     c.add_argument(

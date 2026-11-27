@@ -174,3 +174,29 @@ def test_check_reports_hidden_chars_unless_ignored(tmp_path, capsys):
     assert main(["check", "--config", cfg, "--lock", lock, "--fail-on", "security", "--timeout", "15"]) == 1
     assert "SECURITY hidden   tools.search.description: U+200B x1" in capsys.readouterr().out
     assert main(["check", "--config", cfg, "--lock", lock, "--ignore", "tools.search.description", "--timeout", "15"]) == 0
+
+
+def test_defaults_find_mcp_json_and_write_mcp_lock_json(tmp_path, capsys, monkeypatch):
+    """One command to a visible result: no flags needed in a project dir."""
+    write_config(tmp_path, TOOLS)
+    (tmp_path / "demo.mcp.json").rename(tmp_path / ".mcp.json")
+    monkeypatch.chdir(tmp_path)
+    assert main(["snapshot", "--all", "--timeout", "15"]) == 0
+    assert (tmp_path / "mcp.lock.json").exists()
+    err = capsys.readouterr().err
+    assert "wrote mcp.lock.json" in err and "1 server" in err
+    assert main(["check", "--timeout", "15"]) == 0
+    assert "no drift" in capsys.readouterr().out
+
+
+def test_missing_default_config_is_plain_words(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert main(["snapshot"]) == 2
+    err = capsys.readouterr().err
+    assert ".mcp.json" in err and "--config" in err
+
+
+def test_python_dash_m_works():
+    import subprocess
+    r = subprocess.run([sys.executable, "-m", "mcpdrift", "--version"], capture_output=True, text=True)
+    assert r.returncode == 0 and "mcpdrift" in r.stdout

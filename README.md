@@ -4,6 +4,20 @@ Pin your MCP servers' **tool surface** — tool names, descriptions, input schem
 
 MCP servers get upgraded by version ranges, transitive deps and config edits. A tool your agent relied on can lose an argument, change type, or disappear entirely, and nothing tells you until a run misbehaves. `mcpdrift` turns that surface into a contract.
 
+**Limits up front:** stdio servers only; it pins what a server *says* (names, descriptions, schemas), not what it *does*; `snapshot`/`check` run the server command from your config, so only use configs you trust. Details under [Limitations](#limitations-honest).
+
+## Quick start (two commands)
+
+In the folder that has your `.mcp.json`:
+
+```bash
+pip install mcpdrift
+mcpdrift snapshot --all     # writes mcp.lock.json for every server; commit it
+mcpdrift check              # later / in CI: exit 0 = no drift, 1 = drift, 2 = error
+```
+
+`--config` defaults to `.mcp.json`, `--lock`/`--out` to `mcp.lock.json`. Pass `--out -` to print the lock instead of writing it. `python -m mcpdrift` also works.
+
 ## Install
 
 ```bash
@@ -93,7 +107,7 @@ Make that step a required status check: exit `1` (drift) or `2` (lock missing, s
     lock: mcp.lock.json        # also: config, server, fail-on, ignore (one glob per line), version
 ```
 
-The action runs `mcpdrift check --json`, writes the findings as a table to the job summary, and sets the outputs `drift` (`'true'`/`'false'`) and `report` (path of the JSON report). It fails the step on drift (per `fail-on`) and on any run error. With `version` empty (the default) it installs mcpdrift from the action's own source at the pinned commit, so the CLI always matches the action; set `version` to install a PyPI release instead (0.1.0, the release currently on PyPI, predates `--fail-on` and will not work with this action). A `--all` lock is detected from the lockfile, so there is no separate input for it. It sets up Python 3.12 with `actions/setup-python` pinned by SHA and makes no network calls beyond `pip install`.
+The action runs `mcpdrift check --json`, writes the findings as a table to the job summary, and sets the outputs `drift` (`'true'`/`'false'`) and `report` (path of the JSON report). It fails the step on drift (per `fail-on`) and on any run error. With `version` empty (the default) it installs mcpdrift from the action's own source at the pinned commit, so the CLI always matches the action; set `version` to install a PyPI release instead (releases before 0.2.0 predate `--fail-on` and will not work with this action). A `--all` lock is detected from the lockfile, so there is no separate input for it. It sets up Python 3.12 with `actions/setup-python` pinned by SHA and makes no network calls beyond `pip install`.
 
 ## How it works
 
