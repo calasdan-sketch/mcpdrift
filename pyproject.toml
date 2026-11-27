@@ -5,17 +5,30 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mcpdrift"
 version = "0.2.0"
-description = "Pin your MCP servers' tool surface in a lockfile and fail CI when it drifts"
+description = "Pin your MCP servers' tool surface (names, descriptions, schemas) in a reviewable lockfile and fail CI when an update changes it. Pins what a server says, not what it does."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
-authors = [{ name = "Calas Automations", email = "calasdan-sketch@users.noreply.github.com" }]
-keywords = ["mcp", "model-context-protocol", "lockfile", "drift", "ci", "agents"]
+authors = [{ name = "Calas Automations Inc.", email = "calasdan-sketch@users.noreply.github.com" }]
+keywords = ["mcp", "model-context-protocol", "lockfile", "drift", "ci", "agents", "ai-agents", "supply-chain", "security"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
     "Environment :: Console",
     "Topic :: Software Development :: Quality Assurance",
 ]
+
+[project.urls]
+Homepage = "https://github.com/calasdan-sketch/mcpdrift"
+Repository = "https://github.com/calasdan-sketch/mcpdrift"
+Issues = "https://github.com/calasdan-sketch/mcpdrift/issues"
+Changelog = "https://github.com/calasdan-sketch/mcpdrift/releases"
 
 [project.scripts]
 mcpdrift = "mcpdrift.cli:main"

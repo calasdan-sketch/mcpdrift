@@ -138,6 +138,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="mcpdrift",
         description="Pin an MCP server's tool surface in a lockfile; fail CI when it drifts.",
+        epilog="Examples:\n"
+        "  mcpdrift snapshot --all   record every server in .mcp.json to mcp.lock.json\n"
+        "  mcpdrift check            exit 0 no drift, 1 drift, 2 error (for CI)",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--version", action="version", version=f"mcpdrift {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
