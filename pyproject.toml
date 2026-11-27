@@ -9,7 +9,7 @@ description = "Pin your MCP servers' tool surface (names, descriptions, schemas)
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
-authors = [{ name = "Calas Automations Inc.", email = "calasdan-sketch@users.noreply.github.com" }]
+authors = [{ name = "Calas Automations Inc.", email = "office@calasautomations.com" }]
 keywords = ["mcp", "model-context-protocol", "lockfile", "drift", "ci", "agents", "ai-agents", "supply-chain", "security"]
 classifiers = [
     "Development Status :: 4 - Beta",

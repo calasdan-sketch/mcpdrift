@@ -196,3 +196,16 @@ def test_client_info_reports_package_version():
     )
     s = fetch_surface({"command": [sys.executable, "-c", src]}, timeout=15)
     assert s["server"]["name"] == mcpdrift.__version__
+
+
+@pytest.mark.parametrize("server", [
+    {"url": "https://example.invalid/mcp"},
+    {},
+    {"command": ""},
+    {"command": []},
+])
+def test_server_without_a_stdio_command_is_a_clean_error(server):
+    # A remote (url) server used to crash with a TypeError traceback and exit 1,
+    # which CI reads as "drift". It must be an MCPError (exit 2).
+    with pytest.raises(MCPError, match="stdio"):
+        fetch_surface(server)

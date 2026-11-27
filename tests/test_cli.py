@@ -199,3 +199,19 @@ def test_python_dash_m_works():
     import subprocess
     r = subprocess.run([sys.executable, "-m", "mcpdrift", "--version"], capture_output=True, text=True)
     assert r.returncode == 0 and "mcpdrift" in r.stdout
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("text", [
+    "", "not json", "[]", "{}", '{"lock_version": 9, "servers": {}}',
+    '{"server": "demo", "surface": null}', '{"lock_version": 2, "servers": {"demo": 5}}',
+])
+def test_unusable_lock_is_exit_2_not_a_traceback(tmp_path, capsys, text):
+    # Exit 1 means "drift"; a corrupt lock must be exit 2 with a plain message.
+    cfg = write_config(tmp_path, TOOLS)
+    lock = tmp_path / "bad.lock"
+    lock.write_text(text, encoding="utf-8")
+    assert main(["check", "--config", cfg, "--lock", str(lock), "--timeout", "15"]) == 2
+    assert "lock" in capsys.readouterr().err

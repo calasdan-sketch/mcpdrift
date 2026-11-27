@@ -162,7 +162,12 @@ def fetch_surface(server: Dict[str, Any], timeout: float = 20.0) -> Dict[str, An
     """Launch an MCP stdio server from config and snapshot its surface."""
     command = server.get("command")
     if isinstance(command, str):
-        command = [command]
+        command = [command] if command else []
+    if not isinstance(command, list) or not command:
+        raise MCPError(
+            "server has no stdio \"command\" (mcpdrift supports stdio servers only; "
+            "url/http servers are not supported)"
+        )
     args = [str(a) for a in server.get("args", [])]
     client = StdioMCP(
         [str(command[0])] + list(command[1:]) + args,

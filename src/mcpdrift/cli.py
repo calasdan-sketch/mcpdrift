@@ -90,6 +90,22 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
     return 0
 
 
+def _check_lock_shape(lock: Any, path: str) -> None:
+    """Fail with a plain message (exit 2) on a lock this version cannot read."""
+    if not isinstance(lock, dict):
+        raise UsageError(f"lock {path} is not a mcpdrift lockfile (expected a JSON object)")
+    version = lock.get("lock_version")
+    if version == 2:
+        servers = lock.get("servers")
+        if not isinstance(servers, dict) or not all(isinstance(v, dict) for v in servers.values()):
+            raise UsageError(f"lock {path} is damaged: \"servers\" must map names to surfaces")
+    elif version is None:
+        if not isinstance(lock.get("surface"), dict):
+            raise UsageError(f"lock {path} is damaged or not a mcpdrift lockfile: no \"surface\"")
+    else:
+        raise UsageError(f"lock {path} has lock_version {version!r}; this mcpdrift reads 1 and 2 only (upgrade mcpdrift?)")
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     try:
         with open(args.lock, "r", encoding="utf-8") as fh:
@@ -97,6 +113,9 @@ def cmd_check(args: argparse.Namespace) -> int:
     except FileNotFoundError:
         print(f"mcpdrift: lock not found: {args.lock} (run `mcpdrift snapshot` first)", file=sys.stderr)
         return USAGE_EXIT
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        raise UsageError(f"lock {args.lock} is not valid JSON: {e}")
+    _check_lock_shape(lock, args.lock)
     if lock.get("lock_version") == 2:
         # Diffing {server: surface} maps prefixes every path with "<server>."
         # and turns a server missing from the config into a "removed" finding.
