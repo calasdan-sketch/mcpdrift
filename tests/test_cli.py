@@ -2,7 +2,6 @@
 import json
 import sys
 
-import pytest
 
 from mcpdrift.cli import main
 from tests.test_client import FAKE_SERVER, TOOLS, server_cmd
